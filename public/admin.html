@@ -604,37 +604,54 @@ const psClass={'Pending':'st-not','Confirmed':'st-done','Rejected':'st-rej'};
 async function renderPayments(){
   app.innerHTML='';
   app.appendChild($(navHeader('payments','storage: '+STORAGE)));
-  app.appendChild($(`<div class="card"><h2 id="ptitle">Received payments</h2><div id="plist"><div class="cust-empty">Loading…</div></div></div>`));
+  app.appendChild($(`<div class="card"><h2 id="ptitle">Received payments</h2><div class="searchbox"><input id="paysearch" placeholder="Search by customer, email or amount…" autocomplete="off"></div><div id="plist"><div class="cust-empty">Loading…</div></div></div>`));
   wireHeader();
   let items=[]; try{ const d=await api('/api/admin/payments'); items=d.payments||[]; }catch(e){}
-  const box=document.getElementById('plist'); box.innerHTML='';
-  const title=document.getElementById('ptitle'); if(title) title.textContent='Received payments ('+items.length+')';
-  if(!items.length){ box.appendChild($(`<div class="cust-empty">No payments received yet.</div>`)); return; }
-  items.forEach(p=>{
-    const st=p.status||'Pending';
-    const row=$(`<div class="bk">
-      <div class="r1">
-        <div><div class="who">${esc(p.customer_name||p.email||'Customer')}</div><div class="car">AED ${Number(p.amount||0).toLocaleString('en-US')} · ${esc(p.mode==='bank'?'Bank transfer':(p.mode||'')||'—')}</div></div>
-        <button class="stbtn ${psClass[st]||'st-not'}">${esc(st)}</button>
-      </div>
-      <div class="meta"><b>Email:</b> ${esc(p.email||'-')} &nbsp; <b>Date:</b> ${fmtDate(p.created)}</div>
-      <div style="margin-top:10px;display:flex;align-items:center;gap:16px;flex-wrap:wrap"><button class="btn ghost" data-proof="1" style="font-size:12px;padding:8px 13px">View proof</button><label style="display:flex;align-items:center;gap:7px;font-size:13px;color:var(--muted);cursor:pointer;user-select:none"><input type="checkbox" class="rcpt" ${p.receipt_made?'checked':''} style="width:16px;height:16px;accent-color:var(--accent);cursor:pointer">Receipt made</label></div>
-    </div>`);
-    const btn=row.querySelector('.stbtn');
-    const rcpt=row.querySelector('.rcpt');
-    if(rcpt) rcpt.onchange=async()=>{
-      const made=rcpt.checked;
-      try{ await api('/api/admin/payments/'+encodeURIComponent(p.id)+'/receipt',{method:'POST',body:JSON.stringify({made:made})}); }
-      catch(e){ rcpt.checked=!made; alert((e&&e.error)||'Could not update the receipt flag.'); }
-    };
-    btn.onclick=async()=>{
-      const cur=btn.textContent.trim(); const next=PSTATUS[(PSTATUS.indexOf(cur)+1)%PSTATUS.length];
-      try{ await api('/api/admin/payments/'+encodeURIComponent(p.id)+'/status',{method:'POST',body:JSON.stringify({status:next})}); btn.textContent=next; btn.className='stbtn '+(psClass[next]||'st-not'); }
-      catch(e){ alert((e&&e.error)||'Could not update.'); }
-    };
-    row.querySelector('[data-proof]').onclick=()=>viewProof(p.id);
-    box.appendChild(row);
-  });
+  const box=document.getElementById('plist');
+  const title=document.getElementById('ptitle');
+  const search=document.getElementById('paysearch');
+  // Match the query against name, email, mode, and the amount (plain + comma-formatted, so "2,500" and "2500" both hit).
+  function matches(p,q){
+    if(!q) return true;
+    const amt=Number(p.amount||0);
+    const hay=[p.customer_name,p.email,(p.mode==='bank'?'bank transfer':p.mode),String(amt),amt.toLocaleString('en-US')]
+      .map(v=>String(v||'').toLowerCase()).join(' ');
+    return hay.indexOf(q)!==-1;
+  }
+  function draw(q){
+    box.innerHTML='';
+    if(!items.length){ if(title) title.textContent='Received payments (0)'; box.appendChild($(`<div class="cust-empty">No payments received yet.</div>`)); return; }
+    const rows=items.filter(p=>matches(p,q));
+    if(title) title.textContent='Received payments ('+rows.length+(q?(' of '+items.length):'')+')';
+    if(!rows.length){ box.appendChild($(`<div class="cust-empty">No payments match your search.</div>`)); return; }
+    rows.forEach(p=>{
+      const st=p.status||'Pending';
+      const row=$(`<div class="bk">
+        <div class="r1">
+          <div><div class="who">${esc(p.customer_name||p.email||'Customer')}</div><div class="car">AED ${Number(p.amount||0).toLocaleString('en-US')} · ${esc(p.mode==='bank'?'Bank transfer':(p.mode||'')||'—')}</div></div>
+          <button class="stbtn ${psClass[st]||'st-not'}">${esc(st)}</button>
+        </div>
+        <div class="meta"><b>Email:</b> ${esc(p.email||'-')} &nbsp; <b>Date:</b> ${fmtDate(p.created)}</div>
+        <div style="margin-top:10px;display:flex;align-items:center;gap:16px;flex-wrap:wrap"><button class="btn ghost" data-proof="1" style="font-size:12px;padding:8px 13px">View proof</button><label style="display:flex;align-items:center;gap:7px;font-size:13px;color:var(--muted);cursor:pointer;user-select:none"><input type="checkbox" class="rcpt" ${p.receipt_made?'checked':''} style="width:16px;height:16px;accent-color:var(--accent);cursor:pointer">Receipt made</label></div>
+      </div>`);
+      const btn=row.querySelector('.stbtn');
+      const rcpt=row.querySelector('.rcpt');
+      if(rcpt) rcpt.onchange=async()=>{
+        const made=rcpt.checked;
+        try{ await api('/api/admin/payments/'+encodeURIComponent(p.id)+'/receipt',{method:'POST',body:JSON.stringify({made:made})}); }
+        catch(e){ rcpt.checked=!made; alert((e&&e.error)||'Could not update the receipt flag.'); }
+      };
+      btn.onclick=async()=>{
+        const cur=btn.textContent.trim(); const next=PSTATUS[(PSTATUS.indexOf(cur)+1)%PSTATUS.length];
+        try{ await api('/api/admin/payments/'+encodeURIComponent(p.id)+'/status',{method:'POST',body:JSON.stringify({status:next})}); btn.textContent=next; btn.className='stbtn '+(psClass[next]||'st-not'); }
+        catch(e){ alert((e&&e.error)||'Could not update.'); }
+      };
+      row.querySelector('[data-proof]').onclick=()=>viewProof(p.id);
+      box.appendChild(row);
+    });
+  }
+  if(search) search.oninput=()=>draw(search.value.trim().toLowerCase());
+  draw('');
 }
 async function viewProof(id){
   let proof=''; try{ const d=await api('/api/admin/payments/'+encodeURIComponent(id)+'/proof'); proof=d.proof||''; }catch(e){}

@@ -10,7 +10,7 @@ import { sendLoginCode, sendBookingNotice, sendBookingConfirmation, emailConfigu
 import { getUser, setUserPassword, verifyUserPassword, listUsers } from "./src/users.js";
 import { getManagedPlates, setManagedPlates } from "./src/cars.js";
 import { addNotification, listAllNotifications, deleteNotification, listForCustomer, getSeen, setSeen } from "./src/notifications.js";
-import { addPayment, listPayments, getPaymentProof, updatePaymentStatus, updatePaymentReceipt, confirmPaymentByRef, saveCardPayment } from "./src/payments.js";
+import { addPayment, listPayments, PAYMENTS_PAGE, getPaymentProof, updatePaymentStatus, updatePaymentReceipt, confirmPaymentByRef, saveCardPayment } from "./src/payments.js";
 import { markApplicationPaid } from "./src/appswrite.js";
 import { saveToken, tokensForEmail, allTokens, sendToTokens, uploadPushImage, listDevices } from "./src/push.js";
 import { saveBooking, listBookings, updateBookingStatus, getBooking, markBookingConfirmSent, deleteBooking, getBookingsByDate, usingSupabase } from "./src/store.js";
@@ -762,7 +762,10 @@ app.get("/admin", (req, res) => res.sendFile(path.join(__dirname, "public", "adm
 // the V4 app's Sign-in / Account tab. The V4 app itself is served at "/".
 // ---- Admin: received payments ----
 app.get("/api/admin/payments", requireAdmin, async (req, res) => {
-  try { res.json({ payments: await listPayments() }); }
+  try {
+    const payments = await listPayments({ offset: req.query.offset, q: String(req.query.q || "").slice(0, 100) });
+    res.json({ payments, more: payments.length === PAYMENTS_PAGE }); // more = there may be older ones
+  }
   catch (e) { console.error(e); res.status(502).json({ error: "Could not load payments." }); }
 });
 app.get("/api/admin/payments/:id/proof", requireAdmin, async (req, res) => {

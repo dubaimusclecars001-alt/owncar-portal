@@ -606,7 +606,7 @@ async function renderPayments(){
   app.appendChild($(navHeader('payments','storage: '+STORAGE)));
   app.appendChild($(`<div class="card"><h2 id="ptitle">Received payments</h2><div class="searchbox"><input id="paysearch" placeholder="Search by customer, email or amount…" autocomplete="off"></div><div id="plist"><div class="cust-empty">Loading…</div></div></div>`));
   wireHeader();
-  let items=[]; try{ const d=await api('/api/admin/payments'); items=d.payments||[]; }catch(e){}
+  let items=[],more=false,found=[],fmore=false,cur='',busy=false,note=''; try{ const d=await api('/api/admin/payments'); items=d.payments||[]; more=!!d.more; }catch(e){}
   const box=document.getElementById('plist');
   const title=document.getElementById('ptitle');
   const search=document.getElementById('paysearch');
@@ -618,12 +618,27 @@ async function renderPayments(){
       .map(v=>String(v||'').toLowerCase()).join(' ');
     return hay.indexOf(q)!==-1;
   }
+  const add=(list,rows)=>{ const have=new Set(list.map(p=>String(p.id))); rows.forEach(p=>{ if(!have.has(String(p.id))) list.push(p); }); };
+  // While searching: matches among the loaded payments at once, then all older ones from the database.
+  async function load(q,first){
+    if(busy&&!first) return; busy=true; note=''; const list=q?found:items;
+    try{ const d=await api('/api/admin/payments?offset='+list.length+(q?'&q='+encodeURIComponent(q):'')); if(q!==cur) return; add(list,d.payments||[]); if(q) fmore=!!d.more; else more=!!d.more; }
+    catch(e){ if(q!==cur) return; note='Could not load. Please press again.'; if(q) fmore=true; }
+    finally{ if(q===cur) busy=false; }
+    draw(q);
+  }
+  function foot(q){
+    if(!(q?fmore:more)&&!busy) return;
+    const f=$(`<div style="text-align:center;padding:14px 0 4px"><button class="btn ghost" id="paymore" style="font-size:13px;padding:10px 18px">${busy?'Loading…':'Read more (older payments)'}</button><div class="hint">${esc(note)}</div></div>`);
+    const b=f.querySelector('#paymore'); b.disabled=busy; b.onclick=()=>{ b.disabled=true; b.textContent='Loading…'; load(q); };
+    box.appendChild(f);
+  }
   function draw(q){
     box.innerHTML='';
     if(!items.length){ if(title) title.textContent='Received payments (0)'; box.appendChild($(`<div class="cust-empty">No payments received yet.</div>`)); return; }
-    const rows=items.filter(p=>matches(p,q));
-    if(title) title.textContent='Received payments ('+rows.length+(q?(' of '+items.length):'')+')';
-    if(!rows.length){ box.appendChild($(`<div class="cust-empty">No payments match your search.</div>`)); return; }
+    const rows=items.filter(p=>matches(p,q)); if(q){ add(rows,found); rows.sort((a,b)=>String(b.created||'').localeCompare(String(a.created||''))); }
+    if(title) title.textContent='Received payments ('+rows.length+((q?fmore:more)?'+':'')+')';
+    if(!rows.length){ box.appendChild($(`<div class="cust-empty">${busy?'Searching all payments…':'No payments match your search.'}</div>`)); if(!busy) foot(q); return; }
     rows.forEach(p=>{
       const st=p.status||'Pending';
       const row=$(`<div class="bk">
@@ -638,19 +653,21 @@ async function renderPayments(){
       const rcpt=row.querySelector('.rcpt');
       if(rcpt) rcpt.onchange=async()=>{
         const made=rcpt.checked;
-        try{ await api('/api/admin/payments/'+encodeURIComponent(p.id)+'/receipt',{method:'POST',body:JSON.stringify({made:made})}); }
+        try{ await api('/api/admin/payments/'+encodeURIComponent(p.id)+'/receipt',{method:'POST',body:JSON.stringify({made:made})}); p.receipt_made=made; }
         catch(e){ rcpt.checked=!made; alert((e&&e.error)||'Could not update the receipt flag.'); }
       };
       btn.onclick=async()=>{
         const cur=btn.textContent.trim(); const next=PSTATUS[(PSTATUS.indexOf(cur)+1)%PSTATUS.length];
-        try{ await api('/api/admin/payments/'+encodeURIComponent(p.id)+'/status',{method:'POST',body:JSON.stringify({status:next})}); btn.textContent=next; btn.className='stbtn '+(psClass[next]||'st-not'); }
+        try{ await api('/api/admin/payments/'+encodeURIComponent(p.id)+'/status',{method:'POST',body:JSON.stringify({status:next})}); p.status=next; btn.textContent=next; btn.className='stbtn '+(psClass[next]||'st-not'); }
         catch(e){ alert((e&&e.error)||'Could not update.'); }
       };
       row.querySelector('[data-proof]').onclick=()=>viewProof(p.id);
       box.appendChild(row);
     });
+    foot(q);
   }
-  if(search) search.oninput=()=>draw(search.value.trim().toLowerCase());
+  let wait=null;
+  if(search) search.oninput=()=>{ const q=search.value.trim().toLowerCase(); if(q===cur) return; cur=q; clearTimeout(wait); found=[]; fmore=false; note=''; busy=!!q; draw(q); if(q) wait=setTimeout(()=>load(q,true),350); };
   draw('');
 }
 async function viewProof(id){

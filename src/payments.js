@@ -38,13 +38,33 @@ export async function addPayment(p) {
 }
 
 // Admin list — WITHOUT the (heavy) proof image; fetch that separately per row.
-export async function listPayments() {
+// The newest PAYMENTS_PAGE rows; `offset` gives the next older ones, `q` searches ALL rows by name, email, mode or amount.
+export const PAYMENTS_PAGE = 300;
+function searchParts(q) {
+  const t = String(q || "").toLowerCase().replace(/["\\*%(),]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  const n = String(q || "").replace(/aed|[,\s]/gi, "");
+  return { t, n: /^\d{1,9}(\.\d{1,2})?$/.test(n) ? Number(n) : null, bank: t.length > 2 && "bank transfer".startsWith(t) };
+}
+export async function listPayments({ offset = 0, q = "" } = {}) {
+  const from = Math.max(0, Math.floor(Number(offset)) || 0);
+  const s = String(q || "").trim() ? searchParts(q) : null;
+  if (s && !s.t && s.n === null) return [];
   if (usingSupabase) {
-    const res = await fetch(`${SUPA_URL}/rest/v1/${TABLE}?select=id,created,email,customer_name,amount,mode,status,receipt_made&order=created.desc&limit=300`, { headers: h() });
+    let where = "";
+    if (s) {
+      const or = [];
+      if (s.t) for (const f of ["customer_name", "email", "mode"]) or.push(`${f}.ilike."*${s.t}*"`);
+      if (s.n !== null) or.push(`amount.eq.${s.n}`);
+      if (s.bank) or.push("mode.eq.bank");
+      where = "&or=" + encodeURIComponent(`(${or.join(",")})`);
+    }
+    const res = await fetch(`${SUPA_URL}/rest/v1/${TABLE}?select=id,created,email,customer_name,amount,mode,status,receipt_made&order=created.desc,id.desc&limit=${PAYMENTS_PAGE}${from ? "&offset=" + from : ""}${where}`, { headers: h() });
     if (!res.ok) throw new Error("Supabase listPayments " + res.status + ": " + (await res.text().catch(() => "")));
     return await res.json();
   }
-  return loadFile().map(({ proof, ...r }) => r).sort((a, b) => (b.created || "").localeCompare(a.created || ""));
+  return loadFile().map(({ proof, ...r }) => r).sort((a, b) => (b.created || "").localeCompare(a.created || ""))
+    .filter((p) => !s || (s.t && [p.customer_name, p.email, p.mode].some((v) => String(v || "").toLowerCase().includes(s.t))) || (s.n !== null && Number(p.amount) === s.n) || (s.bank && p.mode === "bank"))
+    .slice(from, from + PAYMENTS_PAGE);
 }
 
 // The proof image (data URI) for one submission.

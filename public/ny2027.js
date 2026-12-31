@@ -1,6 +1,6 @@
-/* Happy New Year 2027 poster: 1 and 2 January only, goes away by itself (Jay, 1 Jan 2027). Shown once per visit; any tap closes it. */
+/* Happy New Year 2027 poster: 1 to 7 January, goes away by itself (Jay, 1 Jan 2027). Shown once per visit; any tap closes it. */
 (function(){try{
-  var END=Date.UTC(2027,0,2,20,0,0),K='ny2027',done=false,box=null,n=0;
+  var END=Date.UTC(2027,0,7,20,0,0),K='ny2027',done=false,box=null,n=0;
   if(Date.now()>=END||window.top!==window.self)return;
   if(/^\/(admin|portal|connect|api)/i.test(location.pathname)||/pay|foloosi|status|order/i.test(location.search+location.hash))return;
   try{if(sessionStorage.getItem(K))return;}catch(e){}
